@@ -1,0 +1,140 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace SlotGame
+{
+    /// <summary>
+    /// The "conductor". It does not draw or calculate by itself, it coordinates:
+    /// Wallet (bet) -> RNG (result) -> Reels (animation) -> WinEvaluator -> Wallet/UI (payout).
+    /// </summary>
+    public class SlotMachineController : MonoBehaviour
+    {
+        [Header("References")]
+        [SerializeField] private Reel[] reels;
+        [SerializeField] private WalletManager wallet;
+        [SerializeField] private UIManager ui;
+        [SerializeField] private AudioManager audioManager; // optional
+
+        [Header("Symbols (used by the RNG)")]
+        [SerializeField] private List<SymbolData> symbols = new List<SymbolData>();
+
+        [Header("Timing (seconds)")]
+        [SerializeField] private float minSpinTime = 1.2f;
+        [SerializeField] private float delayBetweenReelStops = 0.5f;
+
+        private RandomSymbolSelector selector;
+        private readonly WinEvaluator evaluator = new WinEvaluator();
+        private bool isSpinning;
+        private int stoppedReelCount;
+
+        private void Awake()
+        {
+            selector = new RandomSymbolSelector(symbols);
+        }
+
+        // ---- Methods below are hooked to UI buttons (OnClick) in the Inspector ----
+
+        public void OnSpinPressed()
+        {
+            if (!isSpinning)
+            {
+                StartCoroutine(SpinRoutine());
+            }
+        }
+
+        public void OnBetUpPressed()
+        {
+            if (!isSpinning) wallet.IncreaseBet();
+        }
+
+        public void OnBetDownPressed()
+        {
+            if (!isSpinning) wallet.DecreaseBet();
+        }
+
+        public void OnRestartPressed()
+        {
+            wallet.ResetWallet();
+            ui.SetWin(0);
+            ui.HidePopup();
+            ui.ShowMessage("Press SPIN to play");
+        }
+
+        // ---------------------------------------------------------------------------
+
+        private void OnReelStopped()
+        {
+            stoppedReelCount++;
+            if (audioManager != null) audioManager.PlayReelStop();
+        }
+
+        private bool AllReelsStopped()
+        {
+            return stoppedReelCount == reels.Length;
+        }
+
+        private IEnumerator SpinRoutine()
+        {
+            if (!wallet.TryPlaceBet())
+            {
+                ui.ShowMessage("Not enough balance for this bet!");
+                yield break;
+            }
+
+            isSpinning = true;
+            stoppedReelCount = 0;
+            ui.SetControlsInteractable(false);
+            ui.SetWin(0);
+            ui.ShowMessage("Spinning...");
+            if (audioManager != null) audioManager.PlaySpin();
+
+            // 1) Decide the outcome FIRST (RNG). Animation only visualizes it.
+            var outcome = new List<SymbolData>();
+            for (int i = 0; i < reels.Length; i++)
+            {
+                outcome.Add(selector.Pick());
+            }
+
+            // 2) Start all reels.
+            foreach (Reel reel in reels)
+            {
+                reel.StartSpin();
+            }
+            yield return new WaitForSeconds(minSpinTime);
+
+            // 3) Stop reels one after another (left -> right) for a realistic feel.
+            for (int i = 0; i < reels.Length; i++)
+            {
+                reels[i].StopOn(outcome[i], OnReelStopped);
+                yield return new WaitForSeconds(delayBetweenReelStops);
+            }
+            yield return new WaitUntil(AllReelsStopped);
+
+            // 4) Evaluate and pay.
+            SpinResult result = evaluator.Evaluate(outcome, wallet.CurrentBet);
+            if (result.IsWin)
+            {
+                wallet.AddWinnings(result.Payout);
+                ui.SetWin(result.Payout);
+                ui.PulseWin();
+                ui.ShowMessage("3 x " + result.WinningSymbol.DisplayName + "! You win " + result.Payout);
+                if (audioManager != null) audioManager.PlayWin();
+            }
+            else
+            {
+                ui.ShowMessage("No match. Try again!");
+                if (audioManager != null) audioManager.PlayLose();
+            }
+
+            isSpinning = false;
+            ui.SetControlsInteractable(true);
+
+            // 5) Game over check.
+            if (!wallet.CanAffordBet())
+            {
+                ui.ShowPopup("Out of coins!\nPlay again?");
+            }
+        }
+    }
+}

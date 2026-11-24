@@ -16,6 +16,12 @@ namespace SlotGame
         [SerializeField] private UIManager ui;
         [SerializeField] private AudioManager audioManager; // optional
 
+        [Header("Feedback (optional)")]
+        [Tooltip("Swings the lever every time a spin starts.")]
+        [SerializeField] private LeverAnimator lever;
+        [Tooltip("Flashes the pay line when the spin is a win.")]
+        [SerializeField] private WinLineFlash winLine;
+
         [Header("Symbols (used by the RNG)")]
         [SerializeField] private List<SymbolData> symbols = new List<SymbolData>();
 
@@ -25,6 +31,10 @@ namespace SlotGame
 
         private RandomSymbolSelector selector;
         private readonly WinEvaluator evaluator = new WinEvaluator();
+
+        /// <summary>Reused for every spin so the spin loop never allocates.</summary>
+        private readonly List<SymbolData> outcome = new List<SymbolData>(3);
+
         private bool isSpinning;
         private int stoppedReelCount;
 
@@ -87,10 +97,11 @@ namespace SlotGame
             ui.SetControlsInteractable(false);
             ui.SetWin(0);
             ui.ShowMessage("Spinning...");
+            if (lever != null) lever.Pull();
             if (audioManager != null) audioManager.PlaySpin();
 
             // 1) Decide the outcome FIRST (RNG). Animation only visualizes it.
-            var outcome = new List<SymbolData>();
+            outcome.Clear();
             for (int i = 0; i < reels.Length; i++)
             {
                 outcome.Add(selector.Pick());
@@ -116,8 +127,9 @@ namespace SlotGame
             if (result.IsWin)
             {
                 wallet.AddWinnings(result.Payout);
-                ui.SetWin(result.Payout);
+                ui.SetWinAnimated(result.Payout);
                 ui.PulseWin();
+                if (winLine != null) winLine.Flash();
                 ui.ShowMessage("3 x " + result.WinningSymbol.DisplayName + "! You win " + result.Payout);
                 if (audioManager != null) audioManager.PlayWin();
             }

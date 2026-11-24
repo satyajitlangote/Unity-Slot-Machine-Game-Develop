@@ -57,6 +57,7 @@ namespace SlotGame.EditorTools
             foreach (SymbolDefinition def in definitions)
             {
                 string spritePath = "Assets/Sprites/" + def.File + ".png";
+                string assetPath = "Assets/ScriptableObjects/" + def.Name + ".asset";
                 Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(spritePath);
                 if (sprite == null)
                 {
@@ -64,9 +65,23 @@ namespace SlotGame.EditorTools
                     continue;
                 }
 
-                SymbolData data = ScriptableObject.CreateInstance<SymbolData>();
+                SymbolData data = AssetDatabase.LoadAssetAtPath<SymbolData>(assetPath);
+                bool isNew = data == null;
+                if (isNew)
+                {
+                    data = ScriptableObject.CreateInstance<SymbolData>();
+                }
+
                 data.Configure(def.Name, sprite, def.Payout, def.Weight);
-                AssetDatabase.CreateAsset(data, "Assets/ScriptableObjects/" + def.Name + ".asset");
+
+                if (isNew)
+                {
+                    AssetDatabase.CreateAsset(data, assetPath);
+                }
+                else
+                {
+                    EditorUtility.SetDirty(data); // re-running the tool refreshes, never overwrites
+                }
             }
 
             AssetDatabase.SaveAssets();

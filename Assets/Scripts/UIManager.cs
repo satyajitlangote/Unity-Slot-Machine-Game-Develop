@@ -29,6 +29,7 @@ namespace SlotGame
         [SerializeField] private Text popupText;
 
         private Coroutine pulseRoutine;
+        private Coroutine winCountRoutine;
 
         private void Start()
         {
@@ -55,7 +56,49 @@ namespace SlotGame
 
         public void ShowMessage(string message) { messageText.text = message; }
 
-        public void SetWin(int amount) { winText.text = "Win: " + amount; }
+        public void SetWin(int amount)
+        {
+            // Cancel any running count-up, otherwise a stale animation would keep
+            // overwriting the value the caller just set.
+            if (winCountRoutine != null)
+            {
+                StopCoroutine(winCountRoutine);
+                winCountRoutine = null;
+            }
+
+            winText.text = "Win: " + amount;
+        }
+
+        /// <summary>Counts the win up from zero so a payout feels like coins landing.</summary>
+        public void SetWinAnimated(int amount)
+        {
+            SetWin(0); // also stops a previous count-up
+
+            if (amount <= 0)
+            {
+                return;
+            }
+
+            winCountRoutine = StartCoroutine(CountUpRoutine(amount));
+        }
+
+        private IEnumerator CountUpRoutine(int amount)
+        {
+            const float duration = 0.7f;
+            float time = 0f;
+
+            while (time < duration)
+            {
+                time += Time.deltaTime;
+                float t = Mathf.Clamp01(time / duration);
+                float k = 1f - (1f - t) * (1f - t); // ease-out: fast first, then settles on the final value
+                winText.text = "Win: " + Mathf.RoundToInt(amount * k);
+                yield return null;
+            }
+
+            winText.text = "Win: " + amount;
+            winCountRoutine = null;
+        }
 
         /// <summary>Locks all buttons during a spin so the player cannot start two spins or change the bet.</summary>
         public void SetControlsInteractable(bool interactable)

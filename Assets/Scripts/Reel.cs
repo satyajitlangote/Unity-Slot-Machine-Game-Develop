@@ -38,6 +38,10 @@ namespace SlotGame
         [SerializeField] private float minStopTravel = 6f;
         [Tooltip("Small bounce at the end. 0 = none, 0.4 = subtle.")]
         [SerializeField, Range(0f, 1.2f)] private float bounceStrength = 0.4f;
+        [Tooltip("Shortest time a stop may take. Guards against an instant snap on tiny travels.")]
+        [SerializeField, Min(0.1f)] private float minStopDuration = 0.6f;
+        [Tooltip("Longest time a stop may take. Must stay high enough that the deceleration can start at the spin speed.")]
+        [SerializeField, Min(0.5f)] private float maxStopDuration = 3f;
 
         private Image[] rowImages;
         private float offset;          // current scroll position, in symbols
@@ -89,8 +93,16 @@ namespace SlotGame
         /// <summary>Slows the reel down and lands it with <paramref name="target"/> on the center row.</summary>
         public void StopOn(SymbolData target, Action onStopped)
         {
-            if (!isSpinning || isStopping)
+            if (isStopping)
             {
+                return; // already on its way out; the running routine fires the callback
+            }
+
+            if (!isSpinning)
+            {
+                // Never swallow the callback: the controller waits for every reel to
+                // report a stop, so a silent return would stall the whole spin.
+                onStopped?.Invoke();
                 return;
             }
 
@@ -115,8 +127,13 @@ namespace SlotGame
             float end = ComputeFinalOffset(start, targetIndex);
 
             // Match the slow-down start speed to the spin speed so there is no visible "jerk".
+            // The formula alone already lands inside [minStopDuration, maxStopDuration] for an
+            // 8-symbol strip, so the clamps only ever guard against degenerate values.
             float distance = start - end;
-            float duration = Mathf.Clamp(distance * (BounceBase + bounceStrength) / spinSpeed, 0.6f, 2f);
+            float duration = Mathf.Clamp(
+                distance * (BounceBase + bounceStrength) / spinSpeed,
+                minStopDuration,
+                maxStopDuration);
 
             float time = 0f;
             while (time < duration)

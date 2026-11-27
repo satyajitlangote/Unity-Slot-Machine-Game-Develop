@@ -441,6 +441,10 @@ namespace SlotGame.EditorTools
             WinLineFlash winLine = FindComponent<WinLineFlash>(machine, "PayLine");
             SetReference(controller, "winLine", winLine);
 
+            // Bonus: three BARs grant free spins (see WinEvaluator).
+            SetReference(controller, "freeSpinSymbol", symbols.Find(symbol => symbol.DisplayName == "Bar"));
+            SetInt(controller, "freeSpinsAwarded", 3);
+
             // Button wiring (persistent listeners, so it survives entering Play mode).
             AddClick(buttons[0], controller.OnSpinPressed);
             AddClick(buttons[1], controller.OnBetUpPressed);
@@ -846,6 +850,20 @@ namespace SlotGame.EditorTools
             }
 
             property.floatValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetInt(Object target, string fieldName, int value)
+        {
+            SerializedObject serialized = new SerializedObject(target);
+            SerializedProperty property = serialized.FindProperty(fieldName);
+            if (property == null)
+            {
+                Debug.LogError("Slot Game: field '" + fieldName + "' not found on " + target.GetType().Name + ".");
+                return;
+            }
+
+            property.intValue = value;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 

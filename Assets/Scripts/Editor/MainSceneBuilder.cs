@@ -793,6 +793,18 @@ namespace SlotGame.EditorTools
                 return null;
             }
 
+            Transform found = FindChildRecursive(root, objectName);
+            if (found == null)
+            {
+                Debug.LogError("Slot Game: object '" + objectName + "' not found under '" + root.name + "'.");
+            }
+
+            return found;
+        }
+
+        /// <summary>Depth-first search, because buttons live one or two levels deeper than their panel.</summary>
+        private static Transform FindChildRecursive(Transform root, string objectName)
+        {
             for (int i = 0; i < root.childCount; i++)
             {
                 Transform child = root.GetChild(i);
@@ -800,9 +812,14 @@ namespace SlotGame.EditorTools
                 {
                     return child;
                 }
+
+                Transform nested = FindChildRecursive(child, objectName);
+                if (nested != null)
+                {
+                    return nested;
+                }
             }
 
-            Debug.LogError("Slot Game: object '" + objectName + "' not found under '" + root.name + "'.");
             return null;
         }
 

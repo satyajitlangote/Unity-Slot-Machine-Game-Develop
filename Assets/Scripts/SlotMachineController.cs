@@ -28,28 +28,38 @@ namespace SlotGame
         [Header("Timing (seconds)")]
         [SerializeField] private float minSpinTime = 1.2f;
         [SerializeField] private float delayBetweenReelStops = 0.5f;
+        [Tooltip("Pause between the last reel stop and the next automatic free spin.")]
+        [SerializeField, Min(0.1f)] private float delayBeforeFreeSpin = 0.8f;
+
+        [Header("Bonus: free spins")]
+        [Tooltip("Three of this symbol on the pay line grant free spins (BAR by default).")]
+        [SerializeField] private SymbolData freeSpinSymbol;
+        [SerializeField, Min(1)] private int freeSpinsAwarded = 3;
 
         private RandomSymbolSelector selector;
-        private readonly WinEvaluator evaluator = new WinEvaluator();
+        private WinEvaluator evaluator;
 
         /// <summary>Reused for every spin so the spin loop never allocates.</summary>
         private readonly List<SymbolData> outcome = new List<SymbolData>(3);
 
         private bool isSpinning;
         private int stoppedReelCount;
+        private int freeSpinsRemaining;
 
         private void Awake()
         {
             selector = new RandomSymbolSelector(symbols);
+            evaluator = new WinEvaluator(freeSpinSymbol, freeSpinsAwarded);
         }
 
         // ---- Methods below are hooked to UI buttons (OnClick) in the Inspector ----
 
         public void OnSpinPressed()
         {
-            if (!isSpinning)
+            // The free-spin chain keeps isSpinning true, so a stray click never interrupts it.
+            if (!isSpinning && freeSpinsRemaining == 0)
             {
-                StartCoroutine(SpinRoutine());
+                StartCoroutine(SpinRoutine(false));
             }
         }
 
@@ -65,6 +75,12 @@ namespace SlotGame
 
         public void OnRestartPressed()
         {
+            if (isSpinning)
+            {
+                return; // never reset the wallet in the middle of a spin
+            }
+
+            freeSpinsRemaining = 0;
             wallet.ResetWallet();
             ui.SetWin(0);
             ui.HidePopup();
@@ -84,19 +100,27 @@ namespace SlotGame
             return stoppedReelCount == reels.Length;
         }
 
-        private IEnumerator SpinRoutine()
+        /// <summary>
+        /// One spin. <paramref name="useFreeSpin"/> marks the automatic spins granted by the
+        /// bonus: they cost nothing but pay exactly like a normal spin.
+        /// </summary>
+        private IEnumerator SpinRoutine(bool useFreeSpin)
         {
-            if (!wallet.TryPlaceBet())
+            if (useFreeSpin)
+            {
+                freeSpinsRemaining--;
+            }
+            else if (!wallet.TryPlaceBet())
             {
                 ui.ShowMessage("Not enough balance for this bet!");
-                yield break;
+                yield break; // controls were never disabled, nothing to restore
             }
 
             isSpinning = true;
             stoppedReelCount = 0;
             ui.SetControlsInteractable(false);
             ui.SetWin(0);
-            ui.ShowMessage("Spinning...");
+            ui.ShowMessage(useFreeSpin ? "FREE SPIN! (" + freeSpinsRemaining + " left)" : "Spinning...");
             if (lever != null) lever.Pull();
             if (audioManager != null) audioManager.PlaySpin();
 
@@ -130,7 +154,15 @@ namespace SlotGame
                 ui.SetWinAnimated(result.Payout);
                 ui.PulseWin();
                 if (winLine != null) winLine.Flash();
-                ui.ShowMessage("3 x " + result.WinningSymbol.DisplayName + "! You win " + result.Payout);
+
+                string message = "3 x " + result.WinningSymbol.DisplayName + "! You win " + result.Payout;
+                if (result.FreeSpinsAwarded > 0)
+                {
+                    freeSpinsRemaining += result.FreeSpinsAwarded;
+                    message += "  +" + result.FreeSpinsAwarded + " FREE SPINS!";
+                }
+
+                ui.ShowMessage(message);
                 if (audioManager != null) audioManager.PlayWin();
             }
             else
@@ -139,10 +171,19 @@ namespace SlotGame
                 if (audioManager != null) audioManager.PlayLose();
             }
 
+            // 5) Free-spin chain: keep the controls locked and play the next one automatically.
+            //    The chain always terminates because freeSpinsRemaining is decremented first.
+            if (freeSpinsRemaining > 0)
+            {
+                yield return new WaitForSeconds(delayBeforeFreeSpin);
+                StartCoroutine(SpinRoutine(true));
+                yield break;
+            }
+
             isSpinning = false;
             ui.SetControlsInteractable(true);
 
-            // 5) Game over check.
+            // 6) Game over check.
             if (!wallet.CanAffordBet())
             {
                 ui.ShowPopup("Out of coins!\nPlay again?");
